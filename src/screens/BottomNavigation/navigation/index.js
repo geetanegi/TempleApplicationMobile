@@ -29,6 +29,7 @@ import NotificationScreen from '../../dashboard/notification';
 import VideoScreen from '../../dashboard/Main/videoScreen';
 import PostScreen from '../../dashboard/posts';
 import SubCategoryPage from '../../dashboard/jeevani/subCategory';
+import SubCategoryDetail from '../../dashboard/jeevani/subCategoryDetail';
 import JevaaniScreen from '../../dashboard/jeevani';
 import SearchScreen from '../../dashboard/search';
 import EditProfileScreen from '../../dashboard/Profile/EditProfileScreen';
@@ -275,6 +276,13 @@ const JeevaniScreenStack = () => {
         component={SubCategoryPage}
       />
       <JeevaniStack.Screen
+        name="SubCategoryDetail"
+        options={{
+          headerShown: false,
+        }}
+        component={SubCategoryDetail}
+      />
+      <JeevaniStack.Screen
         name="ViewPDF"
         options={{
           headerShown: false,
@@ -447,7 +455,10 @@ export default function BottomNavigation() {
         component={JeevaniScreenStack}
         options={({route}) => {
           const routeName = getFocusedRouteNameFromRoute(route) ?? 'Jevaani';
-          const hideBar = routeName === 'ViewPDF';
+          const hideBar =
+            routeName === 'ViewPDF' ||
+            routeName === 'SubCategoryPage' ||
+            routeName === 'SubCategoryDetail';
           return {
             tabBarIcon: renderCustomTabIcon(JevaaniIcon),
             headerShown: false,

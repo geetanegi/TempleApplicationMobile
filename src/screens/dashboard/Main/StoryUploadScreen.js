@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Camera as VisionCamera, useCameraDevice } from 'react-native-vision-camera';
 import { CameraRoll } from '@react-native-camera-roll/camera-roll';
 import ImageCropPicker from 'react-native-image-crop-picker';
+import { normalizeImageOrientation } from '../../../utils/normalizeImageOrientation';
 import {
   X,
   Zap,
@@ -176,9 +177,9 @@ const StoryUploadScreen = () => {
       const photo = await cameraRef.current.takePhoto({
         flash: flashOn ? 'on' : 'off',
       });
-      // VisionCamera returns a bare filesystem path, not a URI.
+      // VisionCamera returns a bare filesystem path, not a URI, and leaves the rotation in EXIF.
       if (photo?.path) {
-        setPreviewUri(`file://${photo.path}`);
+        setPreviewUri(await normalizeImageOrientation(`file://${photo.path}`));
         setMode('preview');
         setCaptionText('');
       }
@@ -190,8 +191,9 @@ const StoryUploadScreen = () => {
     }
   }, [capturing, flashOn]);
 
-  const onSelectPhoto = useCallback((uri) => {
-    setPreviewUri(uri);
+  const onSelectPhoto = useCallback(async (uri) => {
+    // Gallery URIs carry their rotation in EXIF; bake it in so the upload is not sideways.
+    setPreviewUri(await normalizeImageOrientation(uri));
     setMode('preview');
     setCaptionText('');
     setGalleryModalVisible(false);

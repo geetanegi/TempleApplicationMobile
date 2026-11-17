@@ -143,6 +143,15 @@ class Endpoints {
   }
   FEEDBACK_SUBMIT = () => this.feedbackBase + 'submit';
 
+  // Jeevani categories and their sub categories
+  get categoryBase() {
+    return this.baseUrl.replace(/\/api\/?$/, '/') + 'user/categories';
+  }
+  /** All categories (image arrives as base64 in documentBytes). */
+  CATEGORIES = () => this.categoryBase;
+  /** Sub categories of one category - image + title + description per row. */
+  SUB_CATEGORIES = (categoryId) => this.categoryBase + `/${categoryId}/sub-categories`;
+
   // npm i react-native-picker-select --legacy-peer-deps
 }
 

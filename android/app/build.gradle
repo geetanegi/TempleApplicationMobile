@@ -91,7 +91,7 @@ android {
         applicationId "com.jainsansaar.jainapp"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 21
+        versionCode 22
         versionName "0.0.1"
         missingDimensionStrategy 'react-native-camera', 'general'
     }
@@ -151,6 +151,10 @@ android {
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+
+    // Used by ImageOrientationModule to read EXIF orientation off gallery/camera photos.
+    // Pinned to the version react-native-image-crop-picker already resolves, to avoid a bump.
+    implementation("androidx.exifinterface:exifinterface:1.4.1")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

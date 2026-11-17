@@ -86,6 +86,7 @@ const MainDashboard = () => {
   const navigation = useNavigation();
   const [posts, setPosts] = useState([]);
   const [postsLoaded, setPostsLoaded] = useState(false);
+  const [postsError, setPostsError] = useState('');
   const [searchText, setSearchText] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [storyFeed, setStoryFeed] = useState([]);
@@ -120,9 +121,16 @@ const MainDashboard = () => {
   const loadPosts = useCallback(async () => {
     try {
       const res = await getAllPosts(currentUserId);
-      const raw = res?.data ?? [];
+      const raw = res?.data ?? res;
+      const items = Array.isArray(raw)
+        ? raw
+        : Array.isArray(raw?.data)
+          ? raw.data
+          : Array.isArray(raw?.content)
+            ? raw.content
+            : [];
 
-      const formatted = (Array.isArray(raw) ? raw : []).map(item => ({
+      const formatted = items.map(item => ({
         id: String(item.id),
         postId: item.id,
         authorUserId: item.user?.id ?? item.userId,
@@ -145,6 +153,7 @@ const MainDashboard = () => {
         formatted.map((p) => p.thumbnailUrl || p.image).filter(Boolean),
       );
 
+      setPostsError('');
       setPosts(prev => {
         if (prev.length !== formatted.length) return formatted;
         const prevIds = prev.map(p => p.id).join(',');
@@ -162,6 +171,7 @@ const MainDashboard = () => {
       lastFetchTimeRef.current = Date.now();
     } catch (err) {
       console.error('Error fetching posts:', err);
+      setPostsError(err?.message || 'Could not load posts. Pull down to retry.');
     } finally {
       setPostsLoaded(true);
       setRefreshing(false);
@@ -637,11 +647,13 @@ const MainDashboard = () => {
             <View style={styles.emptyWrap}>
               <Text style={styles.emptyTitle}>Oops!</Text>
               <Text style={styles.emptyText}>
-                {searchText.trim()
-                  ? 'No posts match your search.'
-                  : 'No posts yet.\nBe the first to post!'}
+                {postsError
+                  ? postsError
+                  : searchText.trim()
+                    ? 'No posts match your search.'
+                    : 'No posts yet.\nBe the first to post!'}
               </Text>
-              {!searchText.trim() ? (
+              {!searchText.trim() && !postsError ? (
                 <Pressable
                   style={styles.emptyCta}
                   onPress={() => navigation.navigate('CreatePost')}

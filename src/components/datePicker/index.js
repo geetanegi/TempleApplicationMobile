@@ -23,11 +23,21 @@ const MydatePicker = ({
 }) => {
   
   const [open, setOpen] = useState(false);
-  const pickerDate = selectedValue
+  const resolvedMaxDate = maxDate ? new Date(maxDate) : undefined;
+  const resolvedMinDate = minDate ? new Date(minDate) : undefined;
+  const rawPickerDate = selectedValue
     ? selectedValue instanceof Date
       ? selectedValue
       : new Date(selectedValue)
-    : new Date();
+    : resolvedMaxDate || new Date();
+  const pickerDate = (() => {
+    let date = Number.isNaN(rawPickerDate.getTime())
+      ? resolvedMaxDate || new Date()
+      : rawPickerDate;
+    if (resolvedMaxDate && date > resolvedMaxDate) return resolvedMaxDate;
+    if (resolvedMinDate && date < resolvedMinDate) return resolvedMinDate;
+    return date;
+  })();
   const displayDate = selectedValue
     ? moment(selectedValue).format('DD-MM-YYYY')
     : placeholder
@@ -79,11 +89,10 @@ const MydatePicker = ({
       <DatePicker
         modal
         open={open}
-        
         mode={'date'}
         date={pickerDate}
-        // minimumDate={minDate}
-         maximumDate={maxDate}
+        {...(resolvedMinDate ? { minimumDate: resolvedMinDate } : {})}
+        {...(resolvedMaxDate ? { maximumDate: resolvedMaxDate } : {})}
         onConfirm={handleDateChange}
         onCancel={() => {
           setOpen(false);

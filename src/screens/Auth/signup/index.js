@@ -54,6 +54,22 @@ const INITIALINPUT = {
   Terms: '',
 };
 
+const MIN_AGE_YEARS = 5;
+const MAX_AGE_YEARS = 90;
+
+const getAgeInYears = dateValue => {
+  if (!dateValue) return 0;
+  const dob = dateValue instanceof Date ? dateValue : new Date(dateValue);
+  if (Number.isNaN(dob.getTime())) return 0;
+  const today = new Date();
+  let age = today.getFullYear() - dob.getFullYear();
+  const monthDiff = today.getMonth() - dob.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < dob.getDate())) {
+    age -= 1;
+  }
+  return age;
+};
+
 const Signup = ({ navigation }) => {
   const [errors, setErrors] = useState(INITIALINPUT);
   const [inputs, setInputs] = useState(INITIALINPUT);
@@ -147,9 +163,10 @@ const Signup = ({ navigation }) => {
   const handleSubmitPress = async () => {
     const url = API.REGISTER_USER;
     const mobileDigits = (inputs?.mobile || '').replace(/\D/g, '').slice(0, 10);
+    const trimmedEmail = (inputs?.emailId || '').trim();
     const params = {
       dateOfBirth: inputs?.DOB,
-      email: inputs?.emailId,
+      email: trimmedEmail || null,
       firstName: inputs?.firstName,
       lastName: '',
       phone: mobileDigits,
@@ -165,7 +182,7 @@ const Signup = ({ navigation }) => {
         if (!result?.error) {
           setIsLoading(false);
           const data = {
-            emailId: inputs?.emailId,
+            emailId: trimmedEmail || null,
             token: result?.data?.token,
             message:
               result?.description ||
@@ -224,11 +241,11 @@ const Signup = ({ navigation }) => {
       Toast.show('Checking username availability...');
       return;
     }
-    if (emailStatus && !emailStatus.available) {
+    if (!isEmpty(inputs.emailId) && emailStatus && !emailStatus.available) {
       Toast.show('Please use a different email.');
       return;
     }
-    if (checkingEmail) {
+    if (!isEmpty(inputs.emailId) && checkingEmail) {
       Toast.show('Checking email availability...');
       return;
     }
@@ -242,9 +259,24 @@ const Signup = ({ navigation }) => {
     if (isEmpty(inputs.confirmPassword))
       handleError(ValidatePassword(null), 'confirmPassword');
     if (isEmpty(inputs.firstName)) handleError(ValidatefirstName(null), 'firstName');
-    if (isEmpty(inputs.emailId)) handleError(ValidateMail(null), 'emailId');
+    if (isEmpty(inputs.emailId)) {
+      handleError('', 'emailId');
+    } else {
+      const validEmail = ValidateMail(inputs.emailId);
+      if (validEmail !== 'success') handleError(validEmail, 'emailId');
+    }
     if (isEmpty(inputs.mobile)) handleError(ValidateMobile(null), 'mobile');
+    if (isEmpty(inputs.DOB)) {
+      handleError('Date of birth is required', 'DOB');
+    } else if (getAgeInYears(inputs.DOB) < MIN_AGE_YEARS) {
+      handleError(`You must be at least ${MIN_AGE_YEARS} years old`, 'DOB');
+    } else if (getAgeInYears(inputs.DOB) > MAX_AGE_YEARS) {
+      handleError(`Age cannot be more than ${MAX_AGE_YEARS} years`, 'DOB');
+    } else {
+      handleError('', 'DOB');
+    }
 
+    const ageInYears = getAgeInYears(inputs.DOB);
     if (
       isEmpty(errors.username) &&
       isEmpty(errors.password) &&
@@ -252,6 +284,9 @@ const Signup = ({ navigation }) => {
       isEmpty(errors.firstName) &&
       isEmpty(errors.emailId) &&
       isEmpty(errors.GHIN) &&
+      !isEmpty(inputs.DOB) &&
+      ageInYears >= MIN_AGE_YEARS &&
+      ageInYears <= MAX_AGE_YEARS &&
       isEmpty(errors.DOB) &&
       isEmpty(errors.mobile) &&
       isEmpty(errors.countryCode) &&
@@ -308,14 +343,20 @@ const Signup = ({ navigation }) => {
       const valid = ValidatefirstName(text);
       valid === 'success' ? handleError('', 'firstName') : handleError(valid, 'firstName');
     } else if (input === 'emailId') {
-      const valid = ValidateMail(text);
-      if (valid === 'success') {
+      if (!text || !text.trim()) {
         handleError('', 'emailId');
-        debouncedCheckEmail(text);
-      } else {
-        handleError(valid, 'emailId');
         setEmailStatus(null);
         setCheckingEmail(false);
+      } else {
+        const valid = ValidateMail(text);
+        if (valid === 'success') {
+          handleError('', 'emailId');
+          debouncedCheckEmail(text);
+        } else {
+          handleError(valid, 'emailId');
+          setEmailStatus(null);
+          setCheckingEmail(false);
+        }
       }
     } else if (input === 'mobile') {
       const mobileText = (text || '').replace(/\D/g, '').slice(0, 10);
@@ -331,8 +372,19 @@ const Signup = ({ navigation }) => {
     setInputs(prev => ({ ...prev, [input]: text }));
   };
 
-  const handlechange = text => {
-    setInputs(prev => ({ ...prev, DOB: text.toISOString() }));
+  const handlechange = date => {
+    const dob = date instanceof Date ? date : new Date(date);
+    const ageInYears = getAgeInYears(dob);
+    if (ageInYears < MIN_AGE_YEARS) {
+      handleError(`You must be at least ${MIN_AGE_YEARS} years old`, 'DOB');
+      return;
+    }
+    if (ageInYears > MAX_AGE_YEARS) {
+      handleError(`Age cannot be more than ${MAX_AGE_YEARS} years`, 'DOB');
+      return;
+    }
+    handleError('', 'DOB');
+    setInputs(prev => ({ ...prev, DOB: dob.toISOString() }));
   };
 
   const handleError = (error, input) => {
@@ -364,8 +416,10 @@ const Signup = ({ navigation }) => {
     );
   };
 
-  const minDate = new Date();
   const maxDate = new Date();
+  maxDate.setFullYear(maxDate.getFullYear() - MIN_AGE_YEARS);
+  const minDate = new Date();
+  minDate.setFullYear(minDate.getFullYear() - MAX_AGE_YEARS);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -494,11 +548,13 @@ const Signup = ({ navigation }) => {
               placeholderTextColor="#6B7280"
               valueTextColor="#000"
             />
+            {errors?.DOB ? (
+              <Text style={styles.errorText}>{errors.DOB}</Text>
+            ) : null}
             <View style={styles.gap} />
 
             <Text style={styles.fieldLabel}>EMAIL</Text>
             <AdminInput
-              isRequired
               holderName={APP_TEXT.EMAIL}
               onChangeText={text => handleOnchange(text, 'emailId')}
               error={errors?.emailId}

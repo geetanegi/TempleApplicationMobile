@@ -7,44 +7,46 @@ import {
   StyleSheet,
   SafeAreaView,
   RefreshControl,
+  ActivityIndicator,
 } from 'react-native';
-import React, {useMemo, useState, useCallback} from 'react';
+import React, {useMemo, useState, useCallback, useEffect} from 'react';
 import st from '../../../global/styles';
 import Share from 'react-native-share';
-import {images} from '../../../global/theme';
 import SearchInput from '../Main/SearchInput';
-
-const gridItems = [
-  {id: '1', title: 'Bhakti', image: images.bhakti, navigate: 'BhaktiScreen'},
-  {id: '2', title: 'Chalisa', image: images.chalisa, navigate: 'BhaktiScreen'},
-  {
-    id: '3',
-    title: 'Puja Path',
-    image: images.pujapath,
-    navigate: 'BhaktiScreen',
-  },
-  {id: '4', title: 'Stotra', image: images.stotra, navigate: 'StotraScreen'},
-  {id: '5', title: 'Stuti', image: images.stuti, navigate: 'StutiScreen'},
-  {id: '6', title: 'Vidhi', image: images.vidhi, navigate: 'VidhiScreen'},
-  {id: '7', title: 'Aarti', image: images.aarti, navigate: 'AartiScreen'},
-  {id: '8', title: 'Granth', image: images.aarti, navigate: 'GranthScreen'},
-];
+import {getCategories} from '../../../utils/apicalls/categoryHandler';
 
 const JevaaniScreen = ({navigation}) => {
   const [searchText, setSearchText] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [categories, setCategories] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  const onRefresh = useCallback(() => {
+  const loadCategories = useCallback(async () => {
+    try {
+      setCategories(await getCategories());
+    } catch (e) {
+      console.warn('Could not load categories:', e);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCategories();
+  }, [loadCategories]);
+
+  const onRefresh = useCallback(async () => {
     setRefreshing(true);
     setSearchText('');
-    setTimeout(() => setRefreshing(false), 400);
-  }, []);
+    await loadCategories();
+    setRefreshing(false);
+  }, [loadCategories]);
 
   const filteredItems = useMemo(() => {
     const q = searchText.trim().toLowerCase();
-    if (!q) return gridItems;
-    return gridItems.filter(item => item.title.toLowerCase().includes(q));
-  }, [searchText]);
+    if (!q) return categories;
+    return categories.filter(item => (item.title || '').toLowerCase().includes(q));
+  }, [searchText, categories]);
 
   const handlePress = item => {
     navigation.navigate('SubCategoryPage', {...item});
@@ -73,7 +75,11 @@ const JevaaniScreen = ({navigation}) => {
       style={styles.card}
       activeOpacity={0.85}
       onPress={() => handlePress(item)}>
-      <Image source={item.image} style={styles.cardImage} />
+      {item.image ? (
+        <Image source={item.image} style={styles.cardImage} />
+      ) : (
+        <View style={[styles.cardImage, styles.cardImageFallback]} />
+      )}
 
       {/* Floating pill title */}
       <View style={styles.titlePill}>
@@ -111,7 +117,11 @@ const JevaaniScreen = ({navigation}) => {
         }
         ListEmptyComponent={() => (
           <View style={styles.emptyWrap}>
-            <Text style={styles.emptyText}>No Data found</Text>
+            {loading ? (
+              <ActivityIndicator color="#D48A4A" />
+            ) : (
+              <Text style={styles.emptyText}>No Data found</Text>
+            )}
           </View>
         )}
       />
@@ -160,6 +170,11 @@ const styles = StyleSheet.create({
   cardImage: {
     width: '100%',
     height: '100%',
+  },
+
+  /* Shown while a category has no artwork on the server yet. */
+  cardImageFallback: {
+    backgroundColor: '#EADBC8',
   },
 
   /* Floating label pill */

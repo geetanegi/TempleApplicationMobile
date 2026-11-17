@@ -26,6 +26,7 @@ import {Camera, Pencil, Images} from 'lucide-react-native';
 import {getUserId} from '../../redux/store/getState';
 import {createPost} from '../../utils/apicalls/socialHandler';
 import {prefetchImageSize} from '../../utils/imageAspectRatio';
+import {normalizeImageOrientation} from '../../utils/normalizeImageOrientation';
 
 // Gallery item: string (legacy 'camera') or { uri, type: 'photo' }
 const InstaGallery = () => {
@@ -137,9 +138,10 @@ const InstaGallery = () => {
         mediaType: 'photo',
         ...imagePickQuality,
       });
-      let path = result.path || result.sourceURL || '';
-      // Post photo as-is; cropping available in preview
-      setSelectedPhoto(path);
+      const path = result.path || result.sourceURL || '';
+      // Post photo as-is; cropping available in preview. Bake in EXIF rotation first so the
+      // preview matches what we upload (the picker only copies the tag, it does not apply it).
+      if (path) setSelectedPhoto(await normalizeImageOrientation(path));
     } catch (err) {
       console.log('Camera error:', err);
     }
@@ -155,7 +157,7 @@ const InstaGallery = () => {
       });
       const path = result?.path || result?.sourceURL || '';
       if (path) {
-        setSelectedPhoto(path);
+        setSelectedPhoto(await normalizeImageOrientation(path));
       }
     } catch (err) {
       if (err?.message !== 'User cancelled' && err?.code !== 'E_PICKER_CANCELLED') {
@@ -407,8 +409,9 @@ const InstaGallery = () => {
             <TouchableOpacity
               style={styles.imageContainer}
               onPress={async () => {
-                // Select photo as-is; optional crop available in preview
-                setSelectedPhoto(uri);
+                // Select photo as-is; optional crop available in preview. Grid tiles are raw
+                // CameraRoll URIs, so their rotation still lives in EXIF - bake it in here.
+                setSelectedPhoto(await normalizeImageOrientation(uri));
               }}>
               <Image source={{uri}} style={styles.image} resizeMode="cover" />
             </TouchableOpacity>
