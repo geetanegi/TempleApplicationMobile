@@ -1,0 +1,71 @@
+diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
+index afa6b0f..229463d 100644
+--- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
++++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
+@@ -94,8 +94,19 @@ class MusicService : HeadlessJsTaskService() {
+     private var compactCapabilities: List<Capability> = emptyList()
+ 
+     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
++        // A null intent is Android restarting a START_STICKY service. The new
++        // process is not in the foreground, so startForeground() throws
++        // ForegroundServiceStartNotAllowedException on Android 12+ (Play
++        // pre-launch reports that as a crash). Nothing is playing yet.
++        if (intent == null) {
++            stopSelf(startId)
++            return START_NOT_STICKY
++        }
+         startTask(getTaskConfig(intent))
+-        startAndStopEmptyNotificationToAvoidANR()
++        if (!startAndStopEmptyNotificationToAvoidANR()) {
++            stopSelf(startId)
++            return START_NOT_STICKY
++        }
+         return START_STICKY
+     }
+ 
+@@ -103,8 +114,11 @@ class MusicService : HeadlessJsTaskService() {
+      * Workaround for the "Context.startForegroundService() did not then call Service.startForeground()"
+      * within 5s" ANR and crash by creating an empty notification and stopping it right after. For more
+      * information see https://github.com/doublesymmetry/react-native-track-player/issues/1666
++     *
++     * @return false when Android refuses the foreground transition. Callers must
++     * stop the service instead of letting the exception crash the process.
+      */
+-    private fun startAndStopEmptyNotificationToAvoidANR() {
++    private fun startAndStopEmptyNotificationToAvoidANR(): Boolean {
+         val notificationManager = this.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+             notificationManager.createNotificationChannel(
+@@ -120,9 +134,31 @@ class MusicService : HeadlessJsTaskService() {
+             notificationBuilder.foregroundServiceBehavior = NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE
+         }
+         val notification = notificationBuilder.build()
+-        startForeground(EMPTY_NOTIFICATION_ID, notification)
++        try {
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
++                startForeground(
++                    EMPTY_NOTIFICATION_ID,
++                    notification,
++                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
++                )
++            } else {
++                startForeground(EMPTY_NOTIFICATION_ID, notification)
++            }
++        } catch (error: Exception) {
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
++                error is ForegroundServiceStartNotAllowedException
++            ) {
++                Timber.e(
++                    error,
++                    "MusicService cannot enter the foreground while the app is in the background"
++                )
++                return false
++            }
++            throw error
++        }
+         @Suppress("DEPRECATION")
+         stopForeground(true)
++        return true
+     }
+ 
+     @MainThread

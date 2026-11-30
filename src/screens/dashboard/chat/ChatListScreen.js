@@ -3,7 +3,7 @@ import {
   View,
   Text,
   StyleSheet,
-  FlatList,
+  SectionList,
   TouchableOpacity,
   Image,
   ActivityIndicator,
@@ -17,6 +17,9 @@ import { getFollowing, getChatThreads, createOrGetChatThread } from '../../../ut
 import { getProfilePictureUrlByUserId, resolveProfilePictureUrl } from '../../../utils/apicalls/profileHandler';
 import { colors } from '../../../global/theme';
 import SearchInput from '../Main/SearchInput';
+
+let cachedThreads = null;
+let cachedFollowing = null;
 
 function AvatarOrIcon({ userId }) {
   const [avatarError, setAvatarError] = useState(false);
@@ -48,9 +51,9 @@ function AvatarOrIcon({ userId }) {
 export default function ChatListScreen() {
   const navigation = useNavigation();
   const currentUserId = getUserId();
-  const [threads, setThreads] = useState([]);
-  const [following, setFollowing] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [threads, setThreads] = useState(() => cachedThreads || []);
+  const [following, setFollowing] = useState(() => cachedFollowing || []);
+  const [loading, setLoading] = useState(() => !cachedThreads);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const lastLoadRef = useRef(0);
@@ -68,20 +71,27 @@ export default function ChatListScreen() {
       loaderTimerRef.current = setTimeout(() => setShowSpinner(true), LOADER_DELAY_MS);
     }
     try {
-      const [threadsRes, followingRes] = await Promise.all([
-        getChatThreads(currentUserId),
-        getFollowing(currentUserId),
-      ]);
+      const threadsRes = await getChatThreads(currentUserId);
       const threadListRaw = Array.isArray(threadsRes?.data) ? threadsRes.data : [];
       const threadList = threadListRaw.map((t) => ({
         ...t,
         unreadCount: Number(t?.unreadCount ?? t?.unreadMessagesCount ?? t?.unread ?? 0),
         isSeen: t?.isSeen == null ? t?.seen : t?.isSeen,
       }));
-      const followList = Array.isArray(followingRes?.data) ? followingRes.data : [];
+      cachedThreads = threadList;
       setThreads(threadList);
-      setFollowing(followList);
       lastLoadRef.current = Date.now();
+      if (loaderTimerRef.current) {
+        clearTimeout(loaderTimerRef.current);
+        loaderTimerRef.current = null;
+      }
+      setShowSpinner(false);
+      setLoading(false);
+
+      const followingRes = await getFollowing(currentUserId);
+      const followList = Array.isArray(followingRes?.data) ? followingRes.data : [];
+      cachedFollowing = followList;
+      setFollowing(followList);
     } catch (e) {
       console.warn('Chat list load error', e);
     } finally {
@@ -174,12 +184,18 @@ export default function ChatListScreen() {
     [navigation]
   );
 
-  const threadIds = new Set(threads.map((t) => t.otherUserId));
+  const threadIdSet = useMemo(
+    () => new Set(threads.map((t) => t.otherUserId)),
+    [threads],
+  );
 
-  const followingNotInThreads = following.filter((u) => {
-    const id = u?.id ?? u?.userId;
-    return id && !threadIds.has(id);
-  });
+  const followingNotInThreads = useMemo(
+    () => following.filter((u) => {
+      const id = u?.id ?? u?.userId;
+      return id && !threadIdSet.has(id);
+    }),
+    [following, threadIdSet],
+  );
 
   const getFollowingDisplayName = (item) =>
     item?.username || item?.firstName || [item?.firstName, item?.lastName].filter(Boolean).join(' ') || 'User';
@@ -205,14 +221,13 @@ export default function ChatListScreen() {
     );
   }, [followingNotInThreads, query]);
 
-  const renderThread = ({ item }) => {
+  const renderThread = useCallback(({ item }) => {
     const mostRecentContent = item.lastMessagePreview || 'No messages yet';
     const hasMessages = mostRecentContent !== 'No messages yet';
     const isFromMe = String(item.lastMessageSenderId) === String(currentUserId);
     const unreadCount = Number(
       item.unreadCount ?? item.unreadMessagesCount ?? item.unread ?? 0
     );
-    /** Unseen state comes from per-thread unread count from backend. */
     const needsReply = hasMessages && !isFromMe && unreadCount > 0;
     const previewText =
       mostRecentContent !== 'No messages yet' && isFromMe
@@ -236,9 +251,9 @@ export default function ChatListScreen() {
         {needsReply ? <View style={styles.unreadDot} /> : null}
       </TouchableOpacity>
     );
-  };
+  }, [currentUserId, openThread]);
 
-  const renderFollowing = ({ item }) => {
+  const renderFollowing = useCallback(({ item }) => {
     const id = item?.id ?? item?.userId;
     const name = getFollowingDisplayName(item);
     return (
@@ -252,7 +267,20 @@ export default function ChatListScreen() {
         </View>
       </TouchableOpacity>
     );
-  };
+  }, [openChatWithUser]);
+
+  const sections = useMemo(() => {
+    const next = [];
+    if (filteredThreads.length > 0) {
+      next.push({ key: 'threads', title: 'Recent', data: filteredThreads });
+    }
+    next.push({ key: 'following', title: 'Message someone you follow', data: filteredFollowing });
+    return next;
+  }, [filteredThreads, filteredFollowing]);
+
+  const renderItem = useCallback(({ item, section }) => (
+    section.key === 'threads' ? renderThread({ item }) : renderFollowing({ item })
+  ), [renderThread, renderFollowing]);
 
   if (loading && threads.length === 0 && following.length === 0 && showSpinner) {
     return (
@@ -271,31 +299,27 @@ export default function ChatListScreen() {
           placeholder="Search"
         />
       </View>
-      <FlatList
-        data={[]}
-        ListHeaderComponent={
-          <>
-            {filteredThreads.length > 0 && (
-              <>
-                <Text style={styles.sectionTitle}>Recent</Text>
-                {filteredThreads.map((t) => (
-                  <View key={t.id}>{renderThread({ item: t })}</View>
-                ))}
-              </>
-            )}
-            <Text style={styles.sectionTitle}>Message someone you follow</Text>
-            {filteredFollowing.map((u) => (
-              <View key={u?.id ?? u?.userId}>{renderFollowing({ item: u })}</View>
-            ))}
-          </>
+      <SectionList
+        sections={sections}
+        keyExtractor={(item, index) =>
+          item?.participantIds != null
+            ? `thread-${item.id}`
+            : `user-${item?.id ?? item?.userId ?? index}`
         }
-        keyExtractor={(_, i) => String(i)}
+        renderItem={renderItem}
+        renderSectionHeader={({ section }) => (
+          <Text style={styles.sectionTitle}>{section.title}</Text>
+        )}
+        stickySectionHeadersEnabled={false}
+        initialNumToRender={12}
+        maxToRenderPerBatch={8}
+        windowSize={7}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.orange]} tintColor={colors.orange} />
         }
         contentContainerStyle={styles.listContent}
         ListEmptyComponent={
-          following.length === 0 ? (
+          following.length === 0 && !loading ? (
             <Text style={styles.empty}>Follow people to start messaging them.</Text>
           ) : query && filteredThreads.length === 0 && filteredFollowing.length === 0 ? (
             <Text style={styles.empty}>No users match "{searchQuery}"</Text>

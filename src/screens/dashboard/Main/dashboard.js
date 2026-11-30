@@ -25,7 +25,6 @@ import LinearGradient from 'react-native-linear-gradient';
 import { getAllPosts, getStoriesFeed, getFollowing, deletePost, getNotificationsCount, getUnreadMessageCount } from '../../../utils/apicalls/socialHandler';
 import { getUserId } from '../../../redux/store/getState';
 import { openUserProfile } from '../../../utils/navigation/openUserProfile';
-import { prefetchImageSizes } from '../../../utils/imageAspectRatio';
 import { connectWebSocket } from '../../../utils/services/websocketService';
 import { NOTIFICATION_BELL_REFRESH } from '../../../utils/push/notificationEvents';
 import { getProfilePictureUrlByUserId, resolveProfilePictureUrl, getProfilePictureUpdatedAt } from '../../../utils/apicalls/profileHandler';
@@ -97,14 +96,12 @@ const MainDashboard = () => {
 
   const currentUserId = getUserId();
   const [profilePicTimestamp, setProfilePicTimestamp] = useState(null);
-  const [focusBuster, setFocusBuster] = useState(0);
   const [toastNotification, setToastNotification] = useState(null);
   const toastOpacity = useRef(new Animated.Value(0)).current;
   const toastTimerRef = useRef(null);
 
   useFocusEffect(
     useCallback(() => {
-      setFocusBuster(prev => prev + 1);
       if (currentUserId) {
         getProfilePictureUpdatedAt(currentUserId).then(ts => setProfilePicTimestamp(ts));
       }
@@ -148,10 +145,6 @@ const MainDashboard = () => {
         isLiked: !!item.isLiked,
         isShared: !!item.isShared,
       }));
-
-      prefetchImageSizes(
-        formatted.map((p) => p.thumbnailUrl || p.image).filter(Boolean),
-      );
 
       setPostsError('');
       setPosts(prev => {
@@ -427,7 +420,7 @@ const MainDashboard = () => {
     return { allStoriesFlat: flat, startIndexByRow: startByRow };
   }, [storyRowData]);
 
-  const StoriesRow = () => (
+  const renderStoriesRow = () => (
     <FlatList
       data={storyRowData}
       horizontal
@@ -469,7 +462,7 @@ const MainDashboard = () => {
                       {myAvatar ? (
                         <Image
                           key={myAvatar}
-                          source={{ uri: myAvatar, cache: 'reload', headers: { 'Cache-Control': 'no-cache' } }}
+                          source={{ uri: myAvatar }}
                           style={styles.storyImgInGradient}
                           resizeMode="cover"
                         />
@@ -485,7 +478,7 @@ const MainDashboard = () => {
                     {myAvatar ? (
                       <Image
                         key={myAvatar}
-                        source={{ uri: myAvatar, cache: 'reload', headers: { 'Cache-Control': 'no-cache' } }}
+                        source={{ uri: myAvatar }}
                         style={styles.storyImg}
                         resizeMode="cover"
                       />
@@ -542,10 +535,7 @@ const MainDashboard = () => {
                     {profilePic ? (
                       <Image
                         key={profilePic}
-                        source={{
-                          uri: profilePic,
-                          ...(item.userId === currentUserId && { cache: 'reload' }),
-                        }}
+                        source={{ uri: profilePic }}
                         style={styles.storyImgInGradient}
                         resizeMode="cover"
                       />
@@ -561,10 +551,7 @@ const MainDashboard = () => {
                   {profilePic ? (
                     <Image
                       key={profilePic}
-                      source={{
-                        uri: profilePic,
-                        ...(item.userId === currentUserId && { cache: 'reload' }),
-                      }}
+                      source={{ uri: profilePic }}
                       style={styles.storyImg}
                       resizeMode="cover"
                     />
@@ -638,7 +625,7 @@ const MainDashboard = () => {
               />
             </View>
             <View style={[st.pd_H20, st.mt_B5]}>
-              <StoriesRow />
+              {renderStoriesRow()}
             </View>
           </>
         }
@@ -665,9 +652,9 @@ const MainDashboard = () => {
             </View>
           ) : null
         }
-        initialNumToRender={6}
-        maxToRenderPerBatch={4}
-        windowSize={6}
+        initialNumToRender={2}
+        maxToRenderPerBatch={2}
+        windowSize={5}
         removeClippedSubviews={Platform.OS === 'ios'}
         refreshControl={
           <RefreshControl

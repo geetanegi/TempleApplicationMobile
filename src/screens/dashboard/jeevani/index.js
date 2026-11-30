@@ -11,15 +11,14 @@ import {
 } from 'react-native';
 import React, {useMemo, useState, useCallback, useEffect} from 'react';
 import st from '../../../global/styles';
-import Share from 'react-native-share';
 import SearchInput from '../Main/SearchInput';
-import {getCategories} from '../../../utils/apicalls/categoryHandler';
+import {getCategories, getMemoryCategories, readCachedCategories} from '../../../utils/apicalls/categoryHandler';
 
 const JevaaniScreen = ({navigation}) => {
   const [searchText, setSearchText] = useState('');
   const [refreshing, setRefreshing] = useState(false);
-  const [categories, setCategories] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [categories, setCategories] = useState(() => getMemoryCategories() || []);
+  const [loading, setLoading] = useState(() => !(getMemoryCategories() || []).length);
 
   const loadCategories = useCallback(async () => {
     try {
@@ -32,7 +31,20 @@ const JevaaniScreen = ({navigation}) => {
   }, []);
 
   useEffect(() => {
-    loadCategories();
+    let cancelled = false;
+    (async () => {
+      const cached = getMemoryCategories() || await readCachedCategories();
+      if (!cancelled && cached?.length) {
+        setCategories(cached);
+        setLoading(false);
+      }
+      if (!cancelled) {
+        await loadCategories();
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [loadCategories]);
 
   const onRefresh = useCallback(async () => {
@@ -48,35 +60,30 @@ const JevaaniScreen = ({navigation}) => {
     return categories.filter(item => (item.title || '').toLowerCase().includes(q));
   }, [searchText, categories]);
 
-  const handlePress = item => {
+  const handlePress = useCallback(item => {
     navigation.navigate('SubCategoryPage', {...item});
-  };
+  }, [navigation]);
 
-  // (optional) kept your share function as-is
-  const share = async () => {
-    const options = {
-      message: 'hello this is a demo message',
-      url: 'https://www.youtube.com/watch?v=wncM96HYcxw',
-      email: 'geetanegi10917@gmail.com',
-      subject: 'hello',
-      recipient: '919755638573',
-    };
-
-    try {
-      const res = await Share.open(options);
-      console.log(res);
-    } catch (err) {
-      console.log(err);
-    }
-  };
-
-  const renderItem = ({item}) => (
+  const renderItem = useCallback(({item}) => (
     <TouchableOpacity
       style={styles.card}
       activeOpacity={0.85}
       onPress={() => handlePress(item)}>
-      {item.image ? (
-        <Image source={item.image} style={styles.cardImage} />
+      {item.localImage || item.imageUri ? (
+        <View style={styles.cardImage}>
+          {item.localImage ? (
+            <Image source={item.localImage} style={styles.cardImageFill} />
+          ) : (
+            <View style={[styles.cardImageFill, styles.cardImageFallback]} />
+          )}
+          {item.imageUri ? (
+            <Image
+              source={{uri: item.imageUri}}
+              style={styles.cardImageFill}
+              fadeDuration={0}
+            />
+          ) : null}
+        </View>
       ) : (
         <View style={[styles.cardImage, styles.cardImageFallback]} />
       )}
@@ -86,7 +93,7 @@ const JevaaniScreen = ({navigation}) => {
         <Text style={styles.titleText}>{item.title}</Text>
       </View>
     </TouchableOpacity>
-  );
+  ), [handlePress]);
 
   return (
     <SafeAreaView style={[st.flex, styles.container]}>
@@ -170,6 +177,14 @@ const styles = StyleSheet.create({
   cardImage: {
     width: '100%',
     height: '100%',
+    backgroundColor: '#EADBC8',
+  },
+  cardImageFill: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
 
   /* Shown while a category has no artwork on the server yet. */

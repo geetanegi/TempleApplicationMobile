@@ -91,7 +91,7 @@ android {
         applicationId "com.jainsansaar.jainapp"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 22
+        versionCode 27
         versionName "0.0.1"
         missingDimensionStrategy 'react-native-camera', 'general'
     }
@@ -132,7 +132,10 @@ android {
         release {
             minifyEnabled enableProguardInReleaseBuilds
             shrinkResources enableProguardInReleaseBuilds
-            proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
+            // proguard-android.txt contains -dontoptimize, which is what Play flags as
+            // "Improve your app's memory and performance with R8 optimization".
+            // proguard-android-optimize.txt keeps shrinking and turns R8 optimization on.
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
             // Play Console: ship native symbols so NDK/Hermes crashes are symbolicated.
             ndk { debugSymbolLevel "SYMBOL_TABLE" }
             def keystorePropsFile = rootProject.file("keystore.properties")

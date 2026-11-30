@@ -1,6 +1,9 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {getAuth} from './getApi';
 import {API} from '../endpoints';
 import {images} from '../../global/theme';
+
+const CATEGORY_CACHE_KEY = 'jeevani.categories.v1';
 
 /**
  * Bundled artwork used when a category has no image uploaded yet. Only "Vidhi" currently has one
@@ -27,42 +30,76 @@ const NAME_ALIASES = {
   pujapath: 'pujapath',
 };
 
-function localImageFor(name) {
+function imageKeyFor(name) {
   const key = normalizeName(name);
-  return LOCAL_CATEGORY_IMAGES[NAME_ALIASES[key] || key] || null;
+  const resolved = NAME_ALIASES[key] || key;
+  return LOCAL_CATEGORY_IMAGES[resolved] ? resolved : null;
+}
+
+function localImageForKey(imageKey) {
+  return imageKey ? LOCAL_CATEGORY_IMAGES[imageKey] || null : null;
 }
 
 /**
- * The API returns the image as raw base64 in `documentBytes` rather than a URL, so it has to be
- * wrapped in a data URI before <Image> will take it.
+ * The list must stay names-only. Server photos are a separate URL so the image cache can keep
+ * them, and the version query changes only when that category row changes.
  */
-function imageSourceFor(category) {
-  const bytes = category?.documentBytes;
-  if (bytes && typeof bytes === 'string') {
-    // The row now carries its own MIME type; fall back to sniffing the old S3 filename for
-    // categories created before the binary column existed.
-    const mime =
-      category?.imageContentType ||
-      ((category?.categoryImage?.fileName || '').toLowerCase().endsWith('.png')
-        ? 'image/png'
-        : 'image/jpeg');
-    return {uri: `data:${mime};base64,${bytes}`};
+function toCategoryItem(category) {
+  const imageKey = imageKeyFor(category?.name);
+  const hasServerImage = Boolean(category?.hasImage || category?.documentBytes);
+  let imageUri = null;
+  if (hasServerImage && category?.id != null) {
+    const version = category.imageVersion ? `?v=${encodeURIComponent(category.imageVersion)}` : '';
+    imageUri = `${API.CATEGORY_IMAGE(category.id)}${version}`;
   }
-  return localImageFor(category?.name);
+  return {
+    id: String(category.id),
+    categoryId: category.id,
+    title: category.name,
+    imageKey,
+    imageUri,
+  };
 }
 
-/** Active categories, newest API shape flattened to what the grid needs. */
+function withLocalImage(item) {
+  return {
+    ...item,
+    localImage: localImageForKey(item?.imageKey),
+  };
+}
+
+let memoryCategories = null;
+
+/** Last list this process already showed. Safe to render before the network returns. */
+export function getMemoryCategories() {
+  return memoryCategories;
+}
+
+/** Last list saved on disk, for the next cold start. */
+export async function readCachedCategories() {
+  if (memoryCategories) return memoryCategories;
+  try {
+    const raw = await AsyncStorage.getItem(CATEGORY_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) return null;
+    memoryCategories = parsed.map(withLocalImage);
+    return memoryCategories;
+  } catch {
+    return null;
+  }
+}
+
+/** Active categories, flattened to what the grid needs. Does not keep image bytes. */
 export const getCategories = async () => {
   const res = await getAuth(API.CATEGORIES());
   const list = Array.isArray(res) ? res : res?.data ?? [];
-  return list
+  const items = list
     .filter(c => c?.active !== false)
-    .map(c => ({
-      id: String(c.id),
-      categoryId: c.id,
-      title: c.name,
-      image: imageSourceFor(c),
-    }));
+    .map(toCategoryItem);
+  memoryCategories = items.map(withLocalImage);
+  AsyncStorage.setItem(CATEGORY_CACHE_KEY, JSON.stringify(items)).catch(() => {});
+  return memoryCategories;
 };
 
 /** Sub categories of one category: the list shows titles, the detail screen shows the description. */

@@ -50,7 +50,7 @@ import ShareToChatSheet from '../ShareToChatSheet';
 import {
   getCachedImageSize,
   getClampedFeedMediaHeight,
-  prefetchImageSize,
+  setCachedImageSize,
 } from '../../utils/imageAspectRatio';
 
 const PostCard = ({
@@ -108,18 +108,21 @@ const PostCard = ({
     if (lockedHeightRef.current.uri !== mediaUri) {
       lockedHeightRef.current = { uri: mediaUri, height: null };
     }
-    const cached = getCachedImageSize(mediaUri);
-    if (cached) {
-      setMediaSize(cached);
-      return;
-    }
-    let cancelled = false;
-    prefetchImageSize(mediaUri).then((size) => {
-      if (!cancelled && size) setMediaSize(size);
-    });
-    return () => {
-      cancelled = true;
-    };
+    // Use a size we already measured. Do not call Image.getSize here: that
+    // downloads the full file again and delays the photo the user can see.
+    setMediaSize(getCachedImageSize(mediaUri));
+  }, [instagramStyle, mediaUri]);
+
+  const onMediaLoad = useCallback((event) => {
+    if (!instagramStyle || !mediaUri) return;
+    const source = event?.nativeEvent?.source;
+    const width = source?.width;
+    const height = source?.height;
+    if (!width || !height) return;
+    setCachedImageSize(mediaUri, width, height);
+    setMediaSize((prev) => (
+      prev?.width === width && prev?.height === height ? prev : { width, height }
+    ));
   }, [instagramStyle, mediaUri]);
 
   const mediaHeight = useMemo(() => {
@@ -604,10 +607,7 @@ const PostCard = ({
             {(resolveProfilePictureUrl(avatar) || avatar) ? (
               <Image
                 key={resolveProfilePictureUrl(avatar) || avatar}
-                source={{
-                  uri: resolveProfilePictureUrl(avatar) || avatar,
-                  ...(authorUserId === currentUserId && { cache: 'reload' }),
-                }}
+                source={{ uri: resolveProfilePictureUrl(avatar) || avatar }}
                 style={[styles.avatar, instagramStyle && styles.avatarInstagram]}
               />
             ) : (
@@ -766,6 +766,7 @@ const PostCard = ({
                   style={styles.mediaFill}
                   resizeMode={mediaResizeMode}
                   fadeDuration={0}
+                  onLoad={onMediaLoad}
                 />
                 <View style={styles.videoPlayOverlay}>
                   <View style={styles.videoPlayCircle}>
@@ -799,6 +800,7 @@ const PostCard = ({
                 style={styles.mediaFill}
                 resizeMode={mediaResizeMode}
                 fadeDuration={0}
+                onLoad={onMediaLoad}
               />
             </Pressable>
           </View>

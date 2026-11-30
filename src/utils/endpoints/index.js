@@ -147,8 +147,9 @@ class Endpoints {
   get categoryBase() {
     return this.baseUrl.replace(/\/api\/?$/, '/') + 'user/categories';
   }
-  /** All categories (image arrives as base64 in documentBytes). */
+  /** All categories. Photos are not in this payload; use CATEGORY_IMAGE when hasImage is true. */
   CATEGORIES = () => this.categoryBase;
+  CATEGORY_IMAGE = (categoryId) => this.categoryBase + `/${categoryId}/image`;
   /** Sub categories of one category - image + title + description per row. */
   SUB_CATEGORIES = (categoryId) => this.categoryBase + `/${categoryId}/sub-categories`;
 
