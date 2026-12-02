@@ -15,12 +15,11 @@ buildscript {
     }
 
     dependencies {
-        // Android Gradle Plugin. 8.9.x is the first release that officially supports
-        // compileSdk 36; on 8.7.2 the build only warns/fails with
-        // "This Android Gradle plugin (8.7.2) was tested up to compileSdk = 35".
-        // 8.9.x's minimum Gradle is 8.11.1, which is exactly what the wrapper pins,
-        // so the wrapper does not need to change.
-        classpath 'com.android.tools.build:gradle:8.9.3'
+        // Android Gradle Plugin 8.13 is the last 8.x line. 8.12+ is what adds
+        // R8 optimized resource shrinking (android.r8.optimizedResourceShrinking),
+        // which is the Play Console "R8 optimization" recommendation. 8.13 needs
+        // Gradle 8.13, which is what the wrapper pins. compileSdk 36 is supported.
+        classpath 'com.android.tools.build:gradle:8.13.2'
 
         // React Native Gradle plugin
         classpath "com.facebook.react:react-native-gradle-plugin"

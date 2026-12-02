@@ -1,0 +1,184 @@
+diff --git a/node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/modules/statusbar/StatusBarModule.kt b/node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/modules/statusbar/StatusBarModule.kt
+index ca49160..2350389 100644
+--- a/node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/modules/statusbar/StatusBarModule.kt
++++ b/node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/modules/statusbar/StatusBarModule.kt
+@@ -7,12 +7,9 @@
+ 
+ package com.facebook.react.modules.statusbar
+ 
+-import android.animation.ArgbEvaluator
+-import android.animation.ValueAnimator
+ import android.os.Build
+ import android.view.View
+ import android.view.WindowInsetsController
+-import android.view.WindowManager
+ import com.facebook.common.logging.FLog
+ import com.facebook.fbreact.specs.NativeStatusBarManagerAndroidSpec
+ import com.facebook.react.bridge.GuardedRunnable
+@@ -31,47 +28,20 @@ import com.facebook.react.views.view.setStatusBarVisibility
+ public class StatusBarModule(reactContext: ReactApplicationContext?) :
+     NativeStatusBarManagerAndroidSpec(reactContext) {
+ 
+-  @Suppress("DEPRECATION")
+   override fun getTypedExportedConstants(): Map<String, Any> {
+     val currentActivity = reactApplicationContext.currentActivity
+-    val statusBarColor =
+-        currentActivity?.window?.statusBarColor?.let { color ->
+-          String.format("#%06X", 0xFFFFFF and color)
+-        } ?: "black"
+     return mapOf(
+         HEIGHT_KEY to PixelUtil.toDIPFromPixel(getStatusBarHeightPx(currentActivity).toFloat()),
+-        DEFAULT_BACKGROUND_COLOR_KEY to statusBarColor,
++        // Edge-to-edge does not paint a status-bar color. Reading Window.getStatusBarColor is
++        // deprecated and Play flags it.
++        DEFAULT_BACKGROUND_COLOR_KEY to "transparent",
+     )
+   }
+ 
+-  @Suppress("DEPRECATION")
+   override fun setColor(colorDouble: Double, animated: Boolean) {
+-    val color = colorDouble.toInt()
+-    val activity = currentActivity
+-    if (activity == null) {
+-      FLog.w(
+-          ReactConstants.TAG,
+-          "StatusBarModule: Ignored status bar change, current activity is null.")
+-      return
+-    }
+-    UiThreadUtil.runOnUiThread(
+-        object : GuardedRunnable(reactApplicationContext) {
+-          override fun runGuarded() {
+-            val window = activity.window ?: return
+-            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+-            if (animated) {
+-              val curColor = window.statusBarColor
+-              val colorAnimation = ValueAnimator.ofObject(ArgbEvaluator(), curColor, color)
+-              colorAnimation.addUpdateListener { animator ->
+-                activity.window?.statusBarColor = (animator.animatedValue as Int)
+-              }
+-              colorAnimation.setDuration(300).startDelay = 0
+-              colorAnimation.start()
+-            } else {
+-              window.statusBarColor = color
+-            }
+-          }
+-        })
++    // Window.setStatusBarColor is deprecated and ignored once the app is edge-to-edge.
++    // Calling it is what Play reports as "deprecated APIs for edge-to-edge". Icon color is
++    // applied by setStyle through WindowInsetsController.
+   }
+ 
+   @Suppress("DEPRECATION")
+diff --git a/node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/views/view/WindowUtil.kt b/node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/views/view/WindowUtil.kt
+index 7e6bb51..9f63990 100644
+--- a/node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/views/view/WindowUtil.kt
++++ b/node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/views/view/WindowUtil.kt
+@@ -8,12 +8,10 @@
+ package com.facebook.react.views.view
+ 
+ import android.content.res.Configuration
+-import android.graphics.Color
+ import android.os.Build
+ import android.view.Window
+ import android.view.WindowManager
+ import androidx.core.view.ViewCompat
+-import androidx.core.view.WindowCompat
+ import androidx.core.view.WindowInsetsControllerCompat
+ 
+ @Suppress("DEPRECATION")
+@@ -43,63 +41,45 @@ public fun Window.setStatusBarVisibility(isHidden: Boolean) {
+   }
+ }
+ 
+-@Suppress("DEPRECATION")
+ private fun Window.statusBarHide() {
+   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+-    // Ensure the content extends into the cutout area
++    // ALWAYS is the non-deprecated cutout mode. SHORT_EDGES and setDecorFitsSystemWindows
++    // are what Play flags as blocking edge-to-edge.
+     attributes.layoutInDisplayCutoutMode =
+-        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+-    setDecorFitsSystemWindows(false)
++        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+   }
+   addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+   clearFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN)
+ }
+ 
+-@Suppress("DEPRECATION")
+ private fun Window.statusBarShow() {
+   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+     attributes.layoutInDisplayCutoutMode =
+-        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+-    setDecorFitsSystemWindows(true)
++        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+   }
+   addFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN)
+   clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+ }
+ 
+-@Suppress("DEPRECATION")
+ public fun Window.setSystemBarsTranslucency(isTranslucent: Boolean) {
+-  WindowCompat.setDecorFitsSystemWindows(this, !isTranslucent)
+-
+-  if (isTranslucent) {
+-    val isDarkMode =
+-        context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+-            Configuration.UI_MODE_NIGHT_YES
+-
+-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+-      isStatusBarContrastEnforced = false
+-      isNavigationBarContrastEnforced = true
+-    }
++  if (!isTranslucent) {
++    return
++  }
++  val isDarkMode =
++      context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
++          Configuration.UI_MODE_NIGHT_YES
+ 
+-    statusBarColor = Color.TRANSPARENT
+-    navigationBarColor =
+-        when {
+-          Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> Color.TRANSPARENT
+-          Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && !isDarkMode ->
+-              Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+-          else -> Color.argb(0x80, 0x1b, 0x1b, 0x1b)
+-        }
++  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
++    isStatusBarContrastEnforced = false
++    isNavigationBarContrastEnforced = false
++  }
+ 
+-    WindowInsetsControllerCompat(this, this.decorView).run {
+-      isAppearanceLightNavigationBars = !isDarkMode
+-    }
++  WindowInsetsControllerCompat(this, this.decorView).run {
++    isAppearanceLightNavigationBars = !isDarkMode
++  }
+ 
+-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+-      attributes.layoutInDisplayCutoutMode =
+-          when {
+-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+-            else -> WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+-          }
+-    }
++  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
++    attributes.layoutInDisplayCutoutMode =
++        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+   }
+ }
+diff --git a/node_modules/react-native/ReactAndroid/src/main/res/views/modal/values/themes.xml b/node_modules/react-native/ReactAndroid/src/main/res/views/modal/values/themes.xml
+index 24d5b63..8f14675 100644
+--- a/node_modules/react-native/ReactAndroid/src/main/res/views/modal/values/themes.xml
++++ b/node_modules/react-native/ReactAndroid/src/main/res/views/modal/values/themes.xml
+@@ -7,7 +7,6 @@
+     <item name="android:windowIsFloating">false</item>
+     <item name="android:windowBackground">@android:color/transparent</item>
+     <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+-    <item name="android:statusBarColor">@android:color/transparent</item>
+   </style>
+ 
+   <style name="Theme.FullScreenDialogAnimatedSlide" parent="Theme.FullScreenDialog">

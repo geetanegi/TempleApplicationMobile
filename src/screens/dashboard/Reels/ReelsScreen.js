@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -51,26 +51,64 @@ import {
 const PAGE_SIZE = 5;
 const STATUS_BAR_OFFSET = Platform.OS === 'android' ? 56 : 0;
 
+const PLAYBACK_BUFFER = {
+  minBufferMs: 500,
+  maxBufferMs: 4000,
+  bufferForPlaybackMs: 150,
+  bufferForPlaybackAfterRebufferMs: 300,
+  cacheSizeMB: 128,
+};
+
 const ReelMediaClip = React.memo(({
   item,
   isActive,
-  isNearby,
+  shouldMount,
   isFocused,
   width,
   height,
+  onPlaybackStarted,
 }) => {
+  const [lockedUri, setLockedUri] = useState(item.videoUrl);
   const [videoReady, setVideoReady] = useState(false);
-  const showPlayer = isFocused && isNearby;
 
   useEffect(() => {
+    setLockedUri(item.videoUrl || null);
     setVideoReady(false);
-  }, [item.id, item.videoUrl]);
+  }, [item.id]);
+
+  const source = useMemo(
+    () => (lockedUri ? { uri: lockedUri, bufferConfig: PLAYBACK_BUFFER } : null),
+    [lockedUri],
+  );
+
+  const markReady = useCallback(() => {
+    setVideoReady(true);
+    onPlaybackStarted?.();
+  }, [onPlaybackStarted]);
 
   const mediaStyle = [styles.videoFill, { width, height }];
-  const showThumbnail = Boolean(item.thumbnailUrl) && (!showPlayer || !videoReady);
+  const showThumbnail = Boolean(item.thumbnailUrl) && !videoReady;
 
   return (
     <View style={[styles.videoClip, { width, height }]} collapsable={false}>
+      {shouldMount && source ? (
+        <Video
+          source={source}
+          style={mediaStyle}
+          resizeMode="contain"
+          repeat
+          paused={!isActive || !isFocused}
+          muted={!isActive}
+          controls={false}
+          hideShutterView
+          shutterColor="#000000"
+          poster={item.thumbnailUrl || undefined}
+          posterResizeMode="contain"
+          progressUpdateInterval={500}
+          onReadyForDisplay={markReady}
+          onLoad={markReady}
+        />
+      ) : null}
       {showThumbnail ? (
         <Image
           source={{ uri: item.thumbnailUrl }}
@@ -78,25 +116,7 @@ const ReelMediaClip = React.memo(({
           resizeMode="contain"
           fadeDuration={0}
         />
-      ) : null}
-      {showPlayer ? (
-        <Video
-          source={{ uri: item.videoUrl }}
-          style={[mediaStyle, { opacity: videoReady ? 1 : 0 }]}
-          resizeMode="contain"
-          repeat
-          paused={!isActive}
-          controls={false}
-          onReadyForDisplay={() => setVideoReady(true)}
-          onLoad={() => setVideoReady(true)}
-          bufferConfig={{
-            minBufferMs: 10000,
-            maxBufferMs: 30000,
-            bufferForPlaybackMs: 500,
-            bufferForPlaybackAfterRebufferMs: 1500,
-          }}
-        />
-      ) : !item.thumbnailUrl ? (
+      ) : !lockedUri ? (
         <View style={[mediaStyle, styles.videoPlaceholder]} />
       ) : null}
     </View>
@@ -110,6 +130,7 @@ const ReelsScreen = () => {
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const initialReelId = route.params?.reelId;
+  const openCommentsOnLoad = route.params?.openComments;
   const topOffset = Platform.OS === 'android' ? Math.max(STATUS_BAR_OFFSET, insets.top) : insets.top;
   const reelItemHeight = Math.round(windowHeight - topOffset);
   const currentUserId = getUserId();
@@ -122,6 +143,7 @@ const ReelsScreen = () => {
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [commentReel, setCommentReel] = useState(null);
+  const [canPreloadNext, setCanPreloadNext] = useState(false);
   const [menuReelId, setMenuReelId] = useState(null);
   const [expandedCaptions, setExpandedCaptions] = useState({});
   const [shareSheetVisible, setShareSheetVisible] = useState(false);
@@ -134,6 +156,7 @@ const ReelsScreen = () => {
   const flatListRef = useRef(null);
   const initialLoadDoneRef = useRef(false);
   const lastLoadedReelIdRef = useRef(null);
+  const reelLoadGenRef = useRef(0);
   const loadingMoreRef = useRef(false);
   const scrollStartIndexRef = useRef(0);
 
@@ -203,63 +226,105 @@ const ReelsScreen = () => {
   );
 
   // ---- Load specific reel when navigated with reelId param ----
+  // Show the tapped clip as soon as it is available. The rest of the feed
+  // fills in afterwards so the video is not blocked on the slower list call.
 
   useEffect(() => {
     if (!initialReelId) return;
+    setCanPreloadNext(false);
     const reelIdStr = String(initialReelId);
     if (lastLoadedReelIdRef.current === reelIdStr) return;
     lastLoadedReelIdRef.current = reelIdStr;
-    let cancelled = false;
-    setLoading(true);
+    const loadGen = ++reelLoadGenRef.current;
+    const stillCurrent = () => reelLoadGenRef.current === loadGen;
     initialLoadDoneRef.current = true;
 
-    Promise.all([
-      getReelById(initialReelId, currentUserId),
-      getReelsFeed(0, PAGE_SIZE, currentUserId),
-    ])
-      .then(([reelRes, feedRes]) => {
-        if (cancelled) return;
-        const reelData = reelRes?.data;
-        const feed = feedRes?.data;
-        const feedList = Array.isArray(feed?.reels) ? feed.reels : (Array.isArray(feed) ? feed : []);
-        const inFeed = feedList.some((r) => String(r.id) === reelIdStr);
-        const list = inFeed
-          ? feedList
-          : reelData
-            ? [{ ...reelData, id: reelData.id }, ...feedList]
-            : feedList;
-        setReels(list);
-        setHasMore(feed?.hasMore ?? feedList.length >= PAGE_SIZE);
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          console.warn('Reels load error:', err);
-          setHasMore(false);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+    const placeTargetFirst = (target, others) => {
+      const rest = (others || []).filter((r) => String(r.id) !== reelIdStr);
+      return target ? [{ ...target, id: target.id }, ...rest] : rest;
+    };
 
-    return () => { cancelled = true; };
+    const prefetched = consumePrefetchedReels();
+    const cached = prefetched?.reels?.find((r) => String(r.id) === reelIdStr);
+    if (cached) {
+      setReels(placeTargetFirst(cached, prefetched.reels));
+      setPage(0);
+      setHasMore(prefetched.hasMore ?? prefetched.reels.length >= PAGE_SIZE);
+      setActiveIndex(0);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
+    if (!cached) {
+      getReelById(initialReelId, currentUserId)
+        .then((reelRes) => {
+          if (!stillCurrent()) return;
+          const reelData = reelRes?.data;
+          if (!reelData?.id) {
+            setLoading(false);
+            return;
+          }
+          setReels((prev) => placeTargetFirst(reelData, prev));
+          setActiveIndex(0);
+          setLoading(false);
+        })
+        .catch((err) => {
+          if (stillCurrent()) {
+            console.warn('Reel load error:', err);
+            setLoading(false);
+          }
+        });
+    }
+
+    if (!prefetched?.reels?.length) {
+      getReelsFeed(0, PAGE_SIZE, currentUserId)
+        .then((feedRes) => {
+          if (!stillCurrent()) return;
+          const feed = feedRes?.data;
+          const feedList = Array.isArray(feed?.reels) ? feed.reels : (Array.isArray(feed) ? feed : []);
+          setReels((prev) => {
+            const existing = prev.find((r) => String(r.id) === reelIdStr);
+            const fromFeed = feedList.find((r) => String(r.id) === reelIdStr);
+            // Keep the url already handed to the player. A new presigned
+            // link is a different string and would make the clip load again.
+            const target = existing?.videoUrl
+              ? {
+                  ...(fromFeed || existing),
+                  videoUrl: existing.videoUrl,
+                  thumbnailUrl: existing.thumbnailUrl || fromFeed?.thumbnailUrl,
+                }
+              : (existing || fromFeed);
+            return placeTargetFirst(target, feedList);
+          });
+          setPage(0);
+          setHasMore(feed?.hasMore ?? feedList.length >= PAGE_SIZE);
+        })
+        .catch((err) => {
+          if (stillCurrent()) console.warn('Reels feed error:', err);
+        });
+    }
   }, [initialReelId, currentUserId]);
 
-  // Scroll to target reel after loading with reelId
+  // Open comments once the target clip is on screen. It is placed first, so no scroll wait.
   useEffect(() => {
     if (!initialReelId || reels.length === 0) return;
     const index = reels.findIndex((r) => String(r.id) === String(initialReelId));
     if (index < 0) return;
-    const timer = setTimeout(() => {
+    if (index > 0) {
       flatListRef.current?.scrollToOffset({
         offset: index * reelItemHeight,
         animated: false,
       });
       setActiveIndex(index);
-      navigation.setParams({ reelId: undefined });
-      lastLoadedReelIdRef.current = null;
-    }, 200);
-    return () => clearTimeout(timer);
-  }, [initialReelId, reels, navigation, reelItemHeight]);
+    }
+    if (openCommentsOnLoad) {
+      const reel = reels[index];
+      setCommentReel({ id: reel.id, reel });
+    }
+    navigation.setParams({ reelId: undefined, openComments: undefined });
+    lastLoadedReelIdRef.current = null;
+  }, [initialReelId, openCommentsOnLoad, reels, navigation, reelItemHeight]);
 
   // ---- Prefetch next batch when user is nearing the end ----
 
@@ -495,10 +560,14 @@ const ReelsScreen = () => {
 
   // ---- Render ----
 
+  const handlePlaybackStarted = useCallback(() => {
+    setCanPreloadNext(true);
+  }, []);
+
   const renderReelItem = useCallback(
     ({ item, index }) => {
       const isActive = activeIndex === index;
-      const isNearby = Math.abs(activeIndex - index) <= 1;
+      const shouldMount = isActive || (canPreloadNext && index === activeIndex + 1);
       const avatarUrl =
         getProfilePictureUrlByUserId(item.user?.id) ||
         resolveProfilePictureUrl(item.user?.userProfile);
@@ -513,10 +582,11 @@ const ReelsScreen = () => {
           <ReelMediaClip
             item={item}
             isActive={isActive}
-            isNearby={isNearby}
+            shouldMount={shouldMount}
             isFocused={isFocused}
             width={windowWidth}
             height={reelItemHeight}
+            onPlaybackStarted={handlePlaybackStarted}
           />
 
           {/* Right side action buttons */}
@@ -605,6 +675,8 @@ const ReelsScreen = () => {
     },
     [
       activeIndex,
+      canPreloadNext,
+      handlePlaybackStarted,
       isFocused,
       navigation,
       currentUserId,

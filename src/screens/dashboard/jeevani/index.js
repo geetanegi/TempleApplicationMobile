@@ -14,6 +14,30 @@ import st from '../../../global/styles';
 import SearchInput from '../Main/SearchInput';
 import {getCategories, getMemoryCategories, readCachedCategories} from '../../../utils/apicalls/categoryHandler';
 
+const CategoryTile = ({item}) => {
+  const [remoteFailed, setRemoteFailed] = useState(false);
+  const remoteUri = !remoteFailed ? item.imageUri : null;
+  const source = remoteUri ? {uri: remoteUri} : item.localImage;
+
+  if (!source) {
+    return <View style={[styles.cardImage, styles.cardImageFallback]} />;
+  }
+
+  return (
+    <Image
+      source={source}
+      style={styles.cardImage}
+      resizeMode="cover"
+      fadeDuration={0}
+      onError={() => {
+        if (remoteUri) {
+          setRemoteFailed(true);
+        }
+      }}
+    />
+  );
+};
+
 const JevaaniScreen = ({navigation}) => {
   const [searchText, setSearchText] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -69,24 +93,7 @@ const JevaaniScreen = ({navigation}) => {
       style={styles.card}
       activeOpacity={0.85}
       onPress={() => handlePress(item)}>
-      {item.localImage || item.imageUri ? (
-        <View style={styles.cardImage}>
-          {item.localImage ? (
-            <Image source={item.localImage} style={styles.cardImageFill} />
-          ) : (
-            <View style={[styles.cardImageFill, styles.cardImageFallback]} />
-          )}
-          {item.imageUri ? (
-            <Image
-              source={{uri: item.imageUri}}
-              style={styles.cardImageFill}
-              fadeDuration={0}
-            />
-          ) : null}
-        </View>
-      ) : (
-        <View style={[styles.cardImage, styles.cardImageFallback]} />
-      )}
+      <CategoryTile item={item} />
 
       {/* Floating pill title */}
       <View style={styles.titlePill}>
@@ -176,15 +183,8 @@ const styles = StyleSheet.create({
 
   cardImage: {
     width: '100%',
-    height: '100%',
+    height: 190,
     backgroundColor: '#EADBC8',
-  },
-  cardImageFill: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
   },
 
   /* Shown while a category has no artwork on the server yet. */

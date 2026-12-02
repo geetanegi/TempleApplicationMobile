@@ -68,3 +68,14 @@
 # crash - the lookup is caught - but it silently logs
 # `java.lang.NoSuchMethodException: k3.a.newBuilder` and install attribution stops working.
 -keep class com.android.installreferrer.api.** { *; }
+
+# Edge-to-edge: these Window methods are deprecated and Play flags any call to them.
+# React Native ships them inside the prebuilt react-android AAR, which we cannot recompile.
+# They return void, so R8 deletes the calls. On Android 15+ the system already forces
+# edge-to-edge and ignores the colors, which is the behavior we want.
+-assumenosideeffects class android.view.Window {
+    void setStatusBarColor(int);
+    void setNavigationBarColor(int);
+    void setNavigationBarDividerColor(int);
+    void setDecorFitsSystemWindows(boolean);
+}

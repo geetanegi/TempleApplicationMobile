@@ -210,7 +210,25 @@ const NotificationScreen = () => {
           }
           break;
         case TYPE_LIKE:
-        case TYPE_COMMENT:
+        case TYPE_COMMENT: {
+          const message = (item?.message || '').toLowerCase();
+          const isReel = message.includes('your clip') || message.includes('your reel');
+          if (isReel && targetId) {
+            const tabNav = navigation.getParent();
+            (tabNav || navigation).navigate('Video', {
+              screen: 'ReelsFeed',
+              params: {
+                reelId: targetId,
+                openComments: type === TYPE_COMMENT,
+              },
+            });
+            break;
+          }
+          if (targetId) {
+            navigation.navigate('PostPreview', { postId: targetId });
+          }
+          break;
+        }
         default:
           if (targetId) {
             navigation.navigate('PostPreview', { postId: targetId });

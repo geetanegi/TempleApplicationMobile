@@ -87,11 +87,17 @@ android {
     compileSdk rootProject.ext.compileSdkVersion
 
     namespace "com.jainsansaar.jainapp"
+    // AGP 8.13's release lint caches a jar whose name ends in ".." and Windows
+    // then refuses to open it ("used by another process"). Lint is not part of
+    // the Play bundle. R8, shrinking, and packaging still run.
+    lint {
+        checkReleaseBuilds false
+    }
     defaultConfig {
         applicationId "com.jainsansaar.jainapp"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 27
+        versionCode 30
         versionName "0.0.1"
         missingDimensionStrategy 'react-native-camera', 'general'
     }

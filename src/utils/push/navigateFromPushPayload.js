@@ -19,6 +19,24 @@ function parseId(value) {
   return Number.isFinite(n) ? n : value;
 }
 
+function goTab(tab, params) {
+  if (!navigationRef.isReady()) return false;
+  try {
+    navigationRef.dispatch(
+      CommonActions.navigate({
+        name: 'Dashboard',
+        params: params != null ? { screen: tab, params } : { screen: tab },
+      }),
+    );
+    return true;
+  } catch (e) {
+    if (__DEV__) {
+      console.warn('[FCM] navigate failed', tab, e?.message || e);
+    }
+    return false;
+  }
+}
+
 function goHomeNested(screen, params) {
   if (!navigationRef.isReady()) return false;
   try {
@@ -45,13 +63,17 @@ function goHomeNested(screen, params) {
  *
  * FOLLOW  → Profiles (actor)
  * MESSAGE → ChatScreen (thread) or Chat list
- * LIKE / COMMENT → PostPreview (post) or Notifications (reel / missing id)
+ * LIKE on a clip / COMMENT on a reel → Reels feed (comments open for a comment)
+ * LIKE / COMMENT on a post → PostPreview
  */
 export function navigateFromPushPayload(data, opts = {}) {
   const { waitForSplash = false } = opts;
   const payload = data && typeof data === 'object' ? data : {};
   const type = String(payload.notificationType || '').toUpperCase();
   const targetKind = String(payload.targetKind || '').toLowerCase();
+  const body = String(payload.body || payload.message || '').toLowerCase();
+  const isReel =
+    targetKind === 'reel' || body.includes('your clip') || body.includes('your reel');
   const targetId = parseId(payload.targetId);
   const actorUserId = parseId(payload.actorUserId);
   const actorUsername =
@@ -100,9 +122,14 @@ export function navigateFromPushPayload(data, opts = {}) {
         break;
       case TYPE_LIKE:
       case TYPE_COMMENT:
-        if (targetKind === 'reel') {
-          // No dedicated reel-preview route from push yet — open bell list
-          ok = goHomeNested('Notifications');
+        if (isReel && targetId) {
+          ok = goTab('Video', {
+            screen: 'ReelsFeed',
+            params: {
+              reelId: targetId,
+              openComments: type === TYPE_COMMENT,
+            },
+          });
         } else if (targetId) {
           ok = goHomeNested('PostPreview', { postId: targetId });
         } else {

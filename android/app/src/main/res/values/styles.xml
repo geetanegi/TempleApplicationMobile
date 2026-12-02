@@ -7,17 +7,26 @@
     </style>
 
     <!--
+      Replaces React Native's modal theme, which sets android:statusBarColor.
+      Play flags that attribute. The dialog stays full-screen and transparent without it.
+    -->
+    <style name="Theme.FullScreenDialog">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    </style>
+
+    <!--
       UCrop (photo crop) activity theme.
-      Android 15 (targetSdk 35) forces edge-to-edge, which puts the ✓ / X under the status bar
-      so they cannot be tapped. Opt out + fitsSystemWindows keeps controls in the safe area.
+      Floating + fitsSystemWindows keeps the check and close buttons out of the status bar
+      without opting out of edge-to-edge or setting a status/navigation bar color.
     -->
     <style name="UCropTheme" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowFullscreen">false</item>
         <item name="android:windowIsTranslucent">false</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
-        <item name="android:statusBarColor">#424242</item>
-        <item name="android:navigationBarColor">#000000</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:fitsSystemWindows">true</item>
         <item name="android:windowIsFloating">true</item>

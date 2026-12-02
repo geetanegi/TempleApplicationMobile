@@ -27,7 +27,6 @@
       back - Google will drop the opt-out in a future release.
     -->
     <application
-        android:largeHeap="true"
         android:requestLegacyExternalStorage="true"
         android:name=".MainApplication"
         android:label="@string/app_name"

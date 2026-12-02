@@ -1,0 +1,100 @@
+diff --git a/node_modules/react-native-screens/android/src/main/java/com/swmansion/rnscreens/ScreenWindowTraits.kt b/node_modules/react-native-screens/android/src/main/java/com/swmansion/rnscreens/ScreenWindowTraits.kt
+index 37aefe8..6c84377 100644
+--- a/node_modules/react-native-screens/android/src/main/java/com/swmansion/rnscreens/ScreenWindowTraits.kt
++++ b/node_modules/react-native-screens/android/src/main/java/com/swmansion/rnscreens/ScreenWindowTraits.kt
+@@ -1,7 +1,5 @@
+ package com.swmansion.rnscreens
+ 
+-import android.animation.ArgbEvaluator
+-import android.animation.ValueAnimator
+ import android.annotation.TargetApi
+ import android.app.Activity
+ import android.content.pm.ActivityInfo
+@@ -12,7 +10,6 @@ import android.view.ViewParent
+ import androidx.core.graphics.Insets
+ import androidx.core.view.OnApplyWindowInsetsListener
+ import androidx.core.view.ViewCompat
+-import androidx.core.view.WindowCompat
+ import androidx.core.view.WindowInsetsCompat
+ import androidx.core.view.WindowInsetsControllerCompat
+ import com.facebook.react.bridge.GuardedRunnable
+@@ -26,7 +23,6 @@ object ScreenWindowTraits {
+     private var didSetOrientation = false
+     private var didSetStatusBarAppearance = false
+     private var didSetNavigationBarAppearance = false
+-    private var defaultStatusBarColor: Int? = null
+ 
+     private var windowInsetsListener =
+         object : OnApplyWindowInsetsListener {
+@@ -91,35 +87,10 @@ object ScreenWindowTraits {
+         activity: Activity?,
+         context: ReactContext?,
+     ) {
+-        if (activity == null || context == null) {
++        // Window.setStatusBarColor is deprecated. Edge-to-edge draws behind a transparent bar.
++        if (screen.parent == null || activity == null || context == null) {
+             return
+         }
+-        if (defaultStatusBarColor == null) {
+-            defaultStatusBarColor = activity.window.statusBarColor
+-        }
+-        val screenForColor = findScreenForTrait(screen, WindowTraits.COLOR)
+-        val screenForAnimated = findScreenForTrait(screen, WindowTraits.ANIMATED)
+-        val color = screenForColor?.statusBarColor ?: defaultStatusBarColor
+-        val animated = screenForAnimated?.isStatusBarAnimated ?: false
+-
+-        UiThreadUtil.runOnUiThread(
+-            object : GuardedRunnable(context.exceptionHandler) {
+-                override fun runGuarded() {
+-                    val window = activity.window
+-                    val curColor: Int = window.statusBarColor
+-                    val colorAnimation = ValueAnimator.ofObject(ArgbEvaluator(), curColor, color)
+-                    colorAnimation.addUpdateListener { animator ->
+-                        window.statusBarColor = animator.animatedValue as Int
+-                    }
+-                    if (animated) {
+-                        colorAnimation.setDuration(300).startDelay = 0
+-                    } else {
+-                        colorAnimation.setDuration(0).startDelay = 300
+-                    }
+-                    colorAnimation.start()
+-                }
+-            },
+-        )
+     }
+ 
+     internal fun setStyle(
+@@ -205,30 +176,23 @@ object ScreenWindowTraits {
+         val window = activity.window
+ 
+         val screenForNavBarColor = findScreenForTrait(screen, WindowTraits.NAVIGATION_BAR_COLOR)
+-        val color = screenForNavBarColor?.navigationBarColor ?: window.navigationBarColor
++        val color = screenForNavBarColor?.navigationBarColor ?: return
+ 
+         UiThreadUtil.runOnUiThread {
+             WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightNavigationBars =
+                 isColorLight(color)
+         }
+-        window.navigationBarColor = color
+     }
+ 
+     internal fun setNavigationBarTranslucent(
+         screen: Screen,
+         activity: Activity?,
+     ) {
++        // Edge-to-edge is the default. setDecorFitsSystemWindows is deprecated and turns it off.
+         if (activity == null) {
+             return
+         }
+-
+-        val window = activity.window
+-
+-        val screenForNavBarTranslucent = findScreenForTrait(screen, WindowTraits.NAVIGATION_BAR_TRANSLUCENT)
+-        val translucent = screenForNavBarTranslucent?.isNavigationBarTranslucent ?: return
+-
+-        // Following method controls whether to display edge-to-edge content that draws behind the navigation bar
+-        WindowCompat.setDecorFitsSystemWindows(window, !translucent)
++        findScreenForTrait(screen, WindowTraits.NAVIGATION_BAR_TRANSLUCENT)
+     }
+ 
+     internal fun setNavigationBarHidden(
