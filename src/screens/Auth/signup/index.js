@@ -621,6 +621,7 @@ const Signup = ({ navigation }) => {
                       }
                     }}
                     checkedCheckBoxColor={colors.PRIMARY_BLUE_TEXT}
+                    uncheckedCheckBoxColor="#374151"
                   />
                 </View>
                 <Text style={styles.termsTextWrap}>

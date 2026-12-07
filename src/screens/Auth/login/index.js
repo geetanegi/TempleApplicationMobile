@@ -205,6 +205,7 @@ const Login = ({ navigation }) => {
                 isChecked={isChecked}
                 onClick={() => setIsChecked(!isChecked)}
                 checkedCheckBoxColor={colors.PRIMARY_BLUE_TEXT}
+                uncheckedCheckBoxColor="#374151"
               />
             </View>
             <Text style={styles.remember}>Remember me?</Text>
