@@ -12,6 +12,8 @@ import {
 
   NOTIFICATION_BELL_REFRESH,
 
+  CHAT_INCOMING,
+
   ASYNC_STORAGE_PENDING_BELL_FROM_NOTIFEE_BG,
 
   ASYNC_STORAGE_PENDING_PUSH_NAV,
@@ -249,6 +251,7 @@ export function initPushNotifications(userId) {
       Object.keys(raw).forEach((k) => {
         data[k] = raw[k] == null ? '' : String(raw[k]);
       });
+      DeviceEventEmitter.emit(CHAT_INCOMING, data);
 
       try {
 

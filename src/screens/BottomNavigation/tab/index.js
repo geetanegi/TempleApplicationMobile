@@ -14,7 +14,7 @@ import {colors, images, APP_TEXT, NAVIGATION} from '../../../global/theme';
 import {useDispatch, useSelector} from 'react-redux';
 import {setLogin} from '../../../redux/reducers/Login';
 import LoginImg from '../../../components/loginImage';
-import Checkbox from 'react-native-check-box';
+import Checkbox from '../../../components/checkbox';
 import {API} from '../../../utils/endpoints';
 import Loader from '../../../components/loader';
 import {
@@ -270,7 +270,6 @@ const Login = ({navigation}) => {
                   <Checkbox
                     isChecked={isChecked}
                     onClick={() => setIsChecked(!isChecked)}
-                    checkedCheckBoxColor={colors.PRIMARY_BLUE_TEXT}
                   />
                   <Text
                     style={[st.tx14_B, {color: colors.PRIMARY_DARK, left: 15}]}>

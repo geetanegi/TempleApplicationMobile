@@ -13,6 +13,8 @@ import {
   Keyboard,
   InteractionManager,
   Linking,
+  DeviceEventEmitter,
+  AppState,
 } from 'react-native';
 import { Send, ChevronLeft, User, Play } from 'lucide-react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,7 +23,8 @@ import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/nativ
 import { getUserId } from '../../../redux/store/getState';
 import { getChatMessages, sendChatMessage, markChatThreadRead, getPostById } from '../../../utils/apicalls/socialHandler';
 import { getReelById } from '../../../utils/apicalls/reelHandler';
-import { connectWebSocket, subscribeChatThread, unsubscribeChatThread } from '../../../utils/services/websocketService';
+import { connectWebSocket, subscribeChatThread, unsubscribeChatThread, addNotificationListener } from '../../../utils/services/websocketService';
+import { CHAT_INCOMING } from '../../../utils/push/notificationEvents';
 import { preloadChatSounds, playSendSound, playReceiveSound } from '../../../utils/chatSounds';
 import { openUserProfile } from '../../../utils/navigation/openUserProfile';
 import { formatDateTimeIST } from '../../../utils/helperfunctions/dateTimeUtils';
@@ -29,6 +32,43 @@ import { colors } from '../../../global/theme';
 
 const URL_REGEX = /(https?:\/\/[^\s]+|www\.[^\s]+)/gi;
 const CHAT_PAGE_SIZE = 30;
+const CHAT_POLL_MS = 2000;
+
+function sortNewestFirst(list) {
+  return [...list].sort((a, b) => {
+    const ta = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
+    const tb = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
+    if (tb !== ta) return tb - ta;
+    return Number(b?.id || 0) - Number(a?.id || 0);
+  });
+}
+
+function messageAlreadySeen(message, seen) {
+  const realId = message?.id != null && !String(message.id).startsWith('temp-');
+  if (realId && seen.has('id:' + message.id)) return true;
+  if (message?.clientMessageId && seen.has('cid:' + message.clientMessageId)) return true;
+  return false;
+}
+
+function markMessageSeen(message, seen) {
+  const realId = message?.id != null && !String(message.id).startsWith('temp-');
+  if (realId) seen.add('id:' + message.id);
+  if (message?.clientMessageId) seen.add('cid:' + message.clientMessageId);
+}
+
+/** Incoming rows win, so a saved message replaces the temporary one sent from this phone. */
+function mergeMessages(existing, incoming) {
+  const merged = [];
+  const seen = new Set();
+  const take = (message) => {
+    if (!message || messageAlreadySeen(message, seen)) return;
+    markMessageSeen(message, seen);
+    merged.push(message);
+  };
+  (incoming || []).forEach(take);
+  (existing || []).forEach(take);
+  return sortNewestFirst(merged);
+}
 
 function uuid() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -120,22 +160,12 @@ export default function ChatScreen() {
     }
     try {
       const res = await getChatMessages(threadId, pageNum, CHAT_PAGE_SIZE);
-      const list = Array.isArray(res?.data) ? [...res.data] : [];
-      // Keep messages newest-first for inverted list.
-      list.sort((a, b) => {
-        const ta = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
-        const tb = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
-        return tb - ta;
-      });
+      const list = sortNewestFirst(Array.isArray(res?.data) ? res.data : []);
 
       if (append) {
-        setMessages((prev) => {
-          const seen = new Set(prev.map((m) => m.id || m.clientMessageId));
-          const older = list.filter((m) => !seen.has(m.id || m.clientMessageId));
-          return [...prev, ...older];
-        });
+        setMessages((prev) => mergeMessages(prev, list));
       } else {
-        setMessages(list);
+        setMessages((prev) => mergeMessages(prev, list));
       }
 
       setPage(pageNum);
@@ -157,21 +187,72 @@ export default function ChatScreen() {
   }, [threadId]);
 
   useEffect(() => {
-    loadMessages(0, false);
-  }, [loadMessages]);
-
-  useEffect(() => {
+    setMessages([]);
     setPage(0);
     setHasMore(true);
+    loadMessages(0, false);
+  }, [threadId, loadMessages]);
+
+  const refreshLatestMessages = useCallback(async () => {
+    if (!threadId) return;
+    try {
+      const res = await getChatMessages(threadId, 0, CHAT_PAGE_SIZE);
+      const list = sortNewestFirst(Array.isArray(res?.data) ? res.data : []);
+      setMessages((prev) => mergeMessages(prev, list));
+    } catch (e) {
+      console.warn('Refresh messages error', e);
+    }
   }, [threadId]);
+
+  const isMessageForThisChat = useCallback((payload) => {
+    if (!payload) return true;
+    const type = String(payload.notificationType || payload.type || '').toUpperCase();
+    if (type && type !== 'MESSAGE') return false;
+    const targetId = payload.targetId ?? payload.threadId;
+    const actorId = payload.actorUserId ?? payload.senderId;
+    if (targetId != null && targetId !== '' && String(targetId) === String(threadId)) return true;
+    if (actorId != null && actorId !== '' && otherUserId != null && String(actorId) === String(otherUserId)) return true;
+    return targetId == null && actorId == null;
+  }, [threadId, otherUserId]);
+
+  const pullNewMessages = useCallback(() => {
+    if (threadId && currentUserId) {
+      markChatThreadRead(threadId, currentUserId).catch(() => {});
+    }
+    refreshLatestMessages();
+  }, [threadId, currentUserId, refreshLatestMessages]);
 
   useFocusEffect(
     useCallback(() => {
-      if (threadId && currentUserId) {
-        markChatThreadRead(threadId, currentUserId).catch(() => {});
-      }
-    }, [threadId, currentUserId]),
+      pullNewMessages();
+      const timer = setInterval(() => {
+        refreshLatestMessages();
+      }, CHAT_POLL_MS);
+      return () => clearInterval(timer);
+    }, [pullNewMessages, refreshLatestMessages]),
   );
+
+  // A push or live notification can arrive while this chat is already open.
+  // The thread socket may miss it, so reload the latest messages immediately.
+  useEffect(() => {
+    const onIncoming = (payload) => {
+      if (!isMessageForThisChat(payload)) return;
+      pullNewMessages();
+    };
+    const pushSub = DeviceEventEmitter.addListener(CHAT_INCOMING, onIncoming);
+    const stopWs = addNotificationListener((wsPayload) => {
+      const note = wsPayload?.notification || wsPayload;
+      onIncoming(note);
+    });
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') pullNewMessages();
+    });
+    return () => {
+      pushSub.remove();
+      stopWs();
+      appSub.remove();
+    };
+  }, [isMessageForThisChat, pullNewMessages]);
 
   useEffect(() => () => {
     if (loaderTimerRef.current) clearTimeout(loaderTimerRef.current);
@@ -194,20 +275,20 @@ export default function ChatScreen() {
 
   useEffect(() => {
     if (!threadId || !currentUserId) return;
-    connectWebSocket(currentUserId, {}).then(() => {
-      subscribeChatThread(threadId, (message) => {
-        const isFromOther = message.senderId !== currentUserId && message.senderUsername !== 'You';
-        if (isFromOther) {
-          playReceiveSound();
-          markChatThreadRead(threadId, currentUserId).catch(() => {});
-        }
-        setMessages((prev) => {
-          const exists = prev.some((m) => m.id === message.id || m.clientMessageId === message.clientMessageId);
-          if (exists) return prev;
-          return [message, ...prev];
-        });
-      });
-    });
+    const onIncoming = (message) => {
+      if (!message) return;
+      const isFromOther =
+        String(message.senderId) !== String(currentUserId) && message.senderUsername !== 'You';
+      if (isFromOther) {
+        playReceiveSound();
+        markChatThreadRead(threadId, currentUserId).catch(() => {});
+      }
+      setMessages((prev) => mergeMessages(prev, [message]));
+    };
+    subscribeChatThread(threadId, onIncoming);
+    connectWebSocket(currentUserId, {})
+      .then(() => subscribeChatThread(threadId, onIncoming))
+      .catch(() => {});
     return () => unsubscribeChatThread(threadId);
   }, [threadId, currentUserId]);
 
